@@ -1,0 +1,17 @@
+AES-GCM TEST VECTORS (for STM32/ESP32 firmware)
+Packet = NodeID(1) | Counter(4, big-endian) | Ciphertext(8) | Tag(16)
+Nonce  = NodeID(1) + 7 zero bytes + Counter(4, big-endian)  (12 bytes)
+AAD    = NodeID(1) | Counter(4)  (first 5 bytes of the packet)
+Payload (plaintext) = float32 value, big-endian | uint32 timestamp_ms, big-endian
+
+Node 1, counter 1, value 50.25, timestamp_ms 1000
+  key    : 01010101010101010101010101010101
+  packet : 0100000001731fa6084e87c95833de9e44bf25e7071a21473b14fefb8c
+
+Node 2, counter 7, value 49.5, timestamp_ms 123456
+  key    : 02020202020202020202020202020202
+  packet : 0200000007cfb24ef5d7742b54a17d1fd6a26037b9a883113b1acf9c85
+
+Node 3, counter 100, value 52.75, timestamp_ms 99999
+  key    : 03030303030303030303030303030303
+  packet : 03000000644c6a17f061fa8ff44f8e8c77898a4d8681b7104d8df460db
