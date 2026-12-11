@@ -56,7 +56,9 @@ class SimulatedSource:
     'conflicting' (so crypto cannot catch them, only trust can)."""
 
     def __init__(self, keys, malicious, attack="false", attack_start=50,
-                 noise_std=0.5, seed=1):
+                 noise_std=0.5, seed=1, loss=0.0, lie=20.0):
+        self.lie = lie                   # offset added by 'false' attackers
+        self.loss = loss                 # probability a packet is lost
         self.keys, self.malicious = keys, set(malicious)
         self.attack, self.attack_start = attack, attack_start
         self.noise_std = noise_std
@@ -74,7 +76,7 @@ class SimulatedSource:
             val = t + self.rng.normal(0, self.noise_std)
             if evil:
                 if self.attack == "false":
-                    val = t + 20 + self.rng.normal(0, self.noise_std)
+                    val = t + self.lie + self.rng.normal(0, self.noise_std)
                 elif self.attack == "conflicting":
                     val = t + self.rng.uniform(-30, 30)
                 elif self.attack == "silent":
@@ -91,6 +93,8 @@ class SimulatedSource:
             else:
                 self.last_pkt[n] = pkt
             out.append(pkt)
+        if self.loss > 0:                # wireless packet loss
+            out = [p for p in out if self.rng.random() >= self.loss]
         return out
 
 
@@ -168,7 +172,7 @@ class GroundStation:
                 round(latency, 3)])
         self.f.flush()                      # dashboard can read live
         return {"consensus": consensus, "readings": readings,
-                "status": status}
+                "status": status, "latency_ms": latency}
 
     def close(self):
         self.f.close()
@@ -176,16 +180,19 @@ class GroundStation:
 
 # ------------------------------------------------------------- simulation
 def run_simulation(attack="false", n_nodes=4, malicious=None, rounds=200,
-                   attack_start=50, seed=1, log_path=None):
+                   attack_start=50, seed=1, log_path=None, loss=0.0, lie=20.0):
     node_ids = list(range(1, n_nodes + 1))
-    malicious = malicious or [n_nodes]
+    if malicious is None:                 # [] means "no attacker"
+        malicious = [n_nodes]
     log_path = log_path or os.path.join(ROOT, "data", "receiver_log.csv")
     keys = demo_keys(node_ids)
-    src = SimulatedSource(keys, malicious, attack, attack_start, seed=seed)
+    src = SimulatedSource(keys, malicious, attack, attack_start, seed=seed,
+                          loss=loss, lie=lie)
     gs = GroundStation(keys, log_path)
-    err_fw, err_auth = [], []
+    err_fw, err_auth, lat = [], [], []
     for r in range(rounds):
         res = gs.process_round(r, src.packets(r))
+        lat.append(res["latency_ms"])
         if r >= attack_start and res["consensus"] is not None:
             t = src.truth(r)
             err_fw.append(abs(res["consensus"] - t))
@@ -194,8 +201,9 @@ def run_simulation(attack="false", n_nodes=4, malicious=None, rounds=200,
     flags = gs.engine.first_flag
     return {
         "attack": attack, "n_nodes": n_nodes, "malicious": malicious,
-        "err_framework": float(np.mean(err_fw)),
-        "err_auth_only": float(np.mean(err_auth)),
+        "err_framework": float(np.mean(err_fw)) if err_fw else float("nan"),
+        "err_auth_only": float(np.mean(err_auth)) if err_auth else float("nan"),
+        "latency_ms": float(np.mean(lat[1:])),   # skip first (warm-up) round
         "detect_delay": {m: flags[m] - attack_start
                          for m in malicious if m in flags},
         "false_flags": [n for n in flags if n not in malicious],
