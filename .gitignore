@@ -6,3 +6,5 @@ keys.json
 *.key
 secrets/
 .vscode/
+firmware/**/config.h
+config.h
