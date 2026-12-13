@@ -145,6 +145,7 @@ class GroundStation:
         self.rx = Receiver(keys)
         self.engine = TrustEngine(list(keys))
         self.counts = Counter()
+        self.pk = {n: {"ok": 0, "first": None} for n in keys}   # per-node stats
         os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
         self.f = open(log_path, "w", newline="")
         self.w = csv.writer(self.f)
@@ -158,6 +159,10 @@ class GroundStation:
             self.counts[s] += 1
             if s == "ok":
                 readings[n] = v
+                st = self.pk[n]
+                st["ok"] += 1
+                if st["first"] is None:
+                    st["first"] = self.rx.last_counter[n]
             elif s in ("tamper", "replay"):
                 rejected[n] = s
         status, consensus = self.engine.update(readings, set(rejected), r)
@@ -173,6 +178,25 @@ class GroundStation:
         self.f.flush()                      # dashboard can read live
         return {"consensus": consensus, "readings": readings,
                 "status": status, "latency_ms": latency}
+
+    def summary(self):
+        """Per-node packet statistics. The loss estimate compares packets
+        received with the counter range (the counter goes up by 1 per packet)."""
+        lines = ["", "Session summary (per node):"]
+        for n in self.keys:
+            st = self.pk[n]
+            if st["ok"] == 0:
+                lines.append(f"  node {n}: no valid packets")
+                continue
+            last = self.rx.last_counter[n]
+            span = last - st["first"] + 1
+            loss = max(0.0, 1 - st["ok"] / span) * 100
+            lines.append(f"  node {n}: {st['ok']} valid packets, counters "
+                         f"{st['first']}..{last}, estimated loss {loss:.1f}%")
+        lines.append("  (loss estimate is only valid if no node restarted during the run)")
+        rejected = {k: v for k, v in self.counts.items() if k != "ok"}
+        lines.append(f"  rejected packets: {rejected or 'none'}")
+        return "\n".join(lines)
 
     def close(self):
         self.f.close()
@@ -258,6 +282,7 @@ def main():
         pass
     finally:
         gs.close()
+        print(gs.summary())
 
 
 if __name__ == "__main__":
