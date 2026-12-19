@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UAV Swarm Security Dashboard</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --text: #1c2430; --muted: #6a7585; --line: #e2e6ec;
+    --ok: #1d9a6c; --suspect: #d98a0b; --bad: #d63b3b; --silent: #8a94a3; --rej: #7a5bd0;
+    --consensus: #1c2430; --bar: #e8ebf0;
+    --n1: #2f7de1; --n2: #e0791a; --n3: #9b4dca; --n4: #11a3a3; --n5: #c2457f; --n6: #6f8f1f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161c; --card: #1b212a; --text: #e8ecf2; --muted: #93a0b2; --line: #2b3441;
+      --ok: #3ac790; --suspect: #f0a93a; --bad: #ff6464; --silent: #8d99aa; --rej: #a68bf0;
+      --consensus: #f2f5f9; --bar: #2b3441;
+      --n1: #5aa0ff; --n2: #ff9a45; --n3: #c486ee; --n4: #3fd1d1; --n5: #f27bb0; --n6: #a3c64a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
+  header { display: flex; align-items: center; justify-content: space-between;
+           gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .live { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--silent); }
+  .dot.on { background: var(--ok); box-shadow: 0 0 0 4px rgba(29,154,108,.18); }
+  .dot.replay { background: var(--rej); }
+  .banner { border-radius: 12px; padding: 14px 18px; font-weight: 600; font-size: 17px;
+            display: flex; align-items: center; gap: 12px; margin-bottom: 14px;
+            border: 1.5px solid var(--line); background: var(--card); }
+  .banner small { font-weight: 400; font-size: 13px; color: var(--muted); display: block; }
+  .banner.normal { border-color: var(--ok); }
+  .banner.normal .icon { color: var(--ok); }
+  .banner.warn { border-color: var(--suspect); }
+  .banner.warn .icon { color: var(--suspect); }
+  .banner.alert { border-color: var(--bad); background: rgba(214,59,59,.10); }
+  .banner.alert .icon { color: var(--bad); }
+  .banner.wait .icon { color: var(--silent); }
+  .icon { font-size: 26px; line-height: 1; }
+  .grid { display: grid; gap: 12px; }
+  .nodes { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin-bottom: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .card.bad { border-color: var(--bad); box-shadow: 0 0 0 3px rgba(214,59,59,.14); }
+  .card h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; display: flex;
+             justify-content: space-between; align-items: center; }
+  .badge { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; font-weight: 700;
+           padding: 3px 9px; border-radius: 999px; color: #fff; background: var(--silent); }
+  .badge.ok { background: var(--ok); } .badge.suspect { background: var(--suspect); }
+  .badge.malicious { background: var(--bad); } .badge.silent { background: var(--silent); }
+  .badge.replay, .badge.tamper { background: var(--rej); }
+  .row { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .row b { color: var(--text); font-weight: 600; }
+  .bar { height: 8px; border-radius: 4px; background: var(--bar); overflow: hidden; margin-top: 8px; }
+  .bar > i { display: block; height: 100%; border-radius: 4px; background: var(--ok); transition: width .4s; }
+  .stats { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 14px; }
+  .stat .k { font-size: 12px; color: var(--muted); }
+  .stat .v { font-size: 24px; font-weight: 600; margin-top: 2px; }
+  .charts { grid-template-columns: 1fr; margin-bottom: 14px; }
+  .chartcard h2, .events h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+  .chartcard p { margin: 0 0 8px; font-size: 12.5px; color: var(--muted); }
+  svg { display: block; width: 100%; height: 250px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .legend span::before { content: ""; display: inline-block; width: 14px; height: 3px; border-radius: 2px;
+                         background: var(--c); vertical-align: middle; margin-right: 6px; }
+  .legend span.thick::before { height: 5px; }
+  .events ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 220px; overflow-y: auto; }
+  .events li { padding: 7px 0; border-top: 1px solid var(--line); font-size: 13.5px; display: flex; gap: 10px; }
+  .events li:first-child { border-top: 0; }
+  .events .rd { color: var(--muted); min-width: 70px; }
+  .arrow { color: var(--muted); }
+  .tag { font-weight: 700; }
+  .tag.ok { color: var(--ok); } .tag.suspect { color: var(--suspect); } .tag.malicious { color: var(--bad); }
+  .tag.silent { color: var(--silent); } .tag.replay, .tag.tamper { color: var(--rej); }
+  .empty { color: var(--muted); font-size: 13.5px; padding: 6px 0; }
+  .axis text { fill: var(--muted); font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Byzantine-Resilient UAV Swarm: Security Dashboard</h1>
+      <div class="sub" id="source">Waiting for data</div>
+    </div>
+    <div class="live"><span class="dot" id="dot"></span><span id="livetext">connecting</span></div>
+  </header>
+
+  <div class="banner wait" id="banner">
+    <div class="icon" id="bicon">&#9679;</div>
+    <div><span id="btitle">Waiting for the receiver</span><small id="bsub">Start the receiver and this page fills in by itself.</small></div>
+  </div>
+
+  <div class="grid nodes" id="nodes"></div>
+
+  <div class="grid stats">
+    <div class="card stat"><div class="k">Rounds received</div><div class="v" id="s_rounds">0</div></div>
+    <div class="card stat"><div class="k">Swarm decision (consensus)</div><div class="v" id="s_cons">-</div></div>
+    <div class="card stat"><div class="k">Nodes flagged now</div><div class="v" id="s_flag">0</div></div>
+    <div class="card stat"><div class="k">Processing time per round</div><div class="v" id="s_lat">-</div></div>
+  </div>
+
+  <div class="grid charts">
+    <div class="card chartcard">
+      <h2>Reported values and swarm decision</h2>
+      <p>Each thin line is one UAV. The thick line is the swarm decision. A lying UAV drifts away from the others, and the decision does not follow it.</p>
+      <svg id="chart1"></svg>
+      <div class="legend" id="legend1"></div>
+    </div>
+    <div class="card chartcard">
+      <h2>Trust score of each UAV</h2>
+      <p>Trust falls fast when a UAV disagrees with the group and recovers slowly. Below the dashed line the UAV is ignored.</p>
+      <svg id="chart2"></svg>
+      <div class="legend" id="legend2"></div>
+    </div>
+  </div>
+
+  <div class="card events">
+    <h2>Event log</h2>
+    <ul id="events"><li class="empty">No status changes yet.</li></ul>
+  </div>
+</div>
+
+<script>
+const THRESHOLD = 0.3;
+const COLORS = ["var(--n1)", "var(--n2)", "var(--n3)", "var(--n4)", "var(--n5)", "var(--n6)"];
+const $ = id => document.getElementById(id);
+const nodeColor = (ids, id) => COLORS[ids.indexOf(id) % COLORS.length];
+
+function fmt(v, d) { return (v === null || v === undefined) ? "-" : v.toFixed(d); }
+
+function pathFor(vals, x, y) {
+  let d = "", pen = false;
+  vals.forEach((v, i) => {
+    if (v === null || v === undefined) { pen = false; return; }
+    d += (pen ? "L" : "M") + x(i).toFixed(1) + "," + y(v).toFixed(1);
+    pen = true;
+  });
+  return d;
+}
+
+function niceTicks(lo, hi) {
+  const raw = (hi - lo) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
+  const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag;
+  const t = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) t.push(v);
+  return { t: t, dec: Math.max(0, -Math.floor(Math.log10(step) + 1e-9)) };
+}
+
+function drawChart(svg, rounds, series, opts) {
+  const W = Math.max(300, svg.getBoundingClientRect().width), H = 250;
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  const m = { l: 46, r: 12, t: 10, b: 26 };
+  const n = rounds.length;
+  let all = [];
+  series.forEach(s => s.values.forEach(v => { if (v !== null && v !== undefined) all.push(v); }));
+  if (opts.hline !== undefined) all.push(opts.hline);
+  if (!all.length) { svg.innerHTML = ""; return; }
+  let lo = opts.min !== undefined ? opts.min : Math.min(...all);
+  let hi = opts.max !== undefined ? opts.max : Math.max(...all);
+  if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
+  if (opts.min === undefined) { const pad = (hi - lo) * 0.08; lo -= pad; hi += pad; }
+  const x = i => m.l + (n <= 1 ? 0 : i * (W - m.l - m.r) / (n - 1));
+  const y = v => H - m.b - (v - lo) * (H - m.t - m.b) / (hi - lo);
+  let out = '<g class="axis">';
+  const nt = niceTicks(lo, hi);
+  nt.t.forEach(v => {
+    const yy = y(v);
+    out += '<line x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + yy + '" y2="' + yy +
+           '" stroke="var(--line)" stroke-width="1"/>';
+    out += '<text x="' + (m.l - 6) + '" y="' + (yy + 4) + '" text-anchor="end">' + v.toFixed(nt.dec) + '</text>';
+  });
+  [0, Math.floor((n - 1) / 2), n - 1].forEach((i, idx) => {
+    if (i < 0 || (idx > 0 && i === 0)) return;
+    out += '<text x="' + x(i) + '" y="' + (H - 8) + '" text-anchor="' +
+           (idx === 0 ? "start" : idx === 2 ? "end" : "middle") + '">round ' + rounds[i].r + '</text>';
+  });
+  out += '</g>';
+  if (opts.hline !== undefined) {
+    out += '<line x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + y(opts.hline) + '" y2="' + y(opts.hline) +
+           '" stroke="var(--bad)" stroke-width="1.3" stroke-dasharray="5 4"/>';
+  }
+  series.forEach(s => {
+    out += '<path d="' + pathFor(s.values, x, y) + '" fill="none" stroke="' + s.color +
+           '" stroke-width="' + s.width + '" stroke-linejoin="round" stroke-linecap="round"/>';
+  });
+  svg.innerHTML = out;
+}
+
+function setBanner(kind, icon, title, sub) {
+  $("banner").className = "banner " + kind;
+  $("bicon").textContent = icon;
+  $("btitle").textContent = title;
+  $("bsub").textContent = sub;
+}
+
+function render(d) {
+  const rounds = d.rounds, ids = d.nodes;
+  $("source").textContent = "Log file: " + d.log + (d.replay ? "  |  replay mode" : "");
+
+  // live indicator
+  const dot = $("dot");
+  if (d.replay) {
+    dot.className = "dot replay";
+    $("livetext").textContent = "REPLAY " + d.total_rounds + " / " + d.replay_total + " rounds";
+  } else if (d.age !== null && d.age < 5) {
+    dot.className = "dot on"; $("livetext").textContent = "LIVE";
+  } else {
+    dot.className = "dot";
+    $("livetext").textContent = d.age === null ? "no log file yet" : "no new data for " + Math.round(d.age) + " s";
+  }
+
+  if (!rounds.length) {
+    setBanner("wait", "\u25CF", "Waiting for the receiver", "Start the receiver and this page fills in by itself.");
+    return;
+  }
+  const last = rounds[rounds.length - 1];
+
+  // node cards
+  const flagged = [], suspect = [], other = [];
+  let html = "";
+  ids.forEach(id => {
+    const nd = last.nodes[id] || { v: null, t: 0, s: "silent" };
+    if (nd.s === "malicious") flagged.push(id);
+    else if (nd.s === "suspect") suspect.push(id);
+    else if (nd.s !== "ok") other.push([id, nd.s]);
+    const pct = Math.max(0, Math.min(1, nd.t)) * 100;
+    const barColor = nd.t < THRESHOLD ? "var(--bad)" : nd.t < 0.7 ? "var(--suspect)" : "var(--ok)";
+    html += '<div class="card' + (nd.s === "malicious" ? " bad" : "") + '">' +
+      '<h3><span style="color:' + nodeColor(ids, id) + '">UAV ' + id + '</span>' +
+      '<span class="badge ' + nd.s + '">' + nd.s + '</span></h3>' +
+      '<div class="row"><span>Last reported value</span><b>' + fmt(nd.v, 2) + '</b></div>' +
+      '<div class="row"><span>Trust score</span><b>' + nd.t.toFixed(2) + '</b></div>' +
+      '<div class="bar"><i style="width:' + pct + '%;background:' + barColor + '"></i></div></div>';
+  });
+  $("nodes").innerHTML = html;
+
+  // banner
+  if (flagged.length) {
+    setBanner("alert", "\u26A0", "ALERT: " + flagged.map(i => "UAV " + i).join(", ") + " flagged as malicious",
+      "The swarm decision now ignores " + (flagged.length > 1 ? "these UAVs" : "this UAV") + ".");
+  } else if (suspect.length) {
+    setBanner("warn", "\u26A0", suspect.map(i => "UAV " + i).join(", ") + " is behaving suspiciously",
+      "Its reading disagrees with the other UAVs, and its trust is falling.");
+  } else if (other.length) {
+    setBanner("warn", "\u25CF", "UAV " + other.map(o => o[0] + " (" + o[1] + ")").join(", UAV "),
+      "No valid packet this round. A UAV is only penalised after 3 missed rounds in a row.");
+  } else {
+    setBanner("normal", "\u2714", "Swarm normal", "All UAVs agree and are trusted.");
+  }
+
+  // stats
+  $("s_rounds").textContent = d.total_rounds;
+  $("s_cons").textContent = fmt(last.consensus, 2);
+  $("s_flag").textContent = flagged.length;
+  $("s_lat").textContent = d.avg_latency === null ? "-" : d.avg_latency.toFixed(2) + " ms";
+
+  // charts
+  const s1 = ids.map(id => ({
+    values: rounds.map(r => (r.nodes[id] ? r.nodes[id].v : null)),
+    color: nodeColor(ids, id), width: 1.6 }));
+  s1.push({ values: rounds.map(r => r.consensus), color: "var(--consensus)", width: 3.4 });
+  drawChart($("chart1"), rounds, s1, { dec: 1 });
+  const s2 = ids.map(id => ({
+    values: rounds.map(r => (r.nodes[id] ? r.nodes[id].t : null)),
+    color: nodeColor(ids, id), width: 2.2 }));
+  drawChart($("chart2"), rounds, s2, { min: 0, max: 1.05, hline: THRESHOLD, dec: 1 });
+
+  const leg = ids.map(id => '<span style="--c:' + nodeColor(ids, id) + '">UAV ' + id + '</span>').join("");
+  $("legend1").innerHTML = leg + '<span class="thick" style="--c:var(--consensus)">Swarm decision</span>';
+  $("legend2").innerHTML = leg + '<span style="--c:var(--bad)">Flag threshold (' + THRESHOLD + ')</span>';
+
+  // events
+  const ul = $("events");
+  if (!d.events.length) {
+    ul.innerHTML = '<li class="empty">No status changes yet.</li>';
+  } else {
+    ul.innerHTML = d.events.slice().reverse().slice(0, 25).map(e =>
+      '<li><span class="rd">Round ' + e.r + '</span><span>UAV ' + e.node + ': <span class="tag ' + e.from + '">' +
+      e.from + '</span> <span class="arrow">&rarr;</span> <span class="tag ' + e.to + '">' + e.to +
+      '</span></span></li>').join("");
+  }
+}
+
+async function tick() {
+  try {
+    const res = await fetch("/data?last=150", { cache: "no-store" });
+    render(await res.json());
+  } catch (e) {
+    $("dot").className = "dot";
+    $("livetext").textContent = "dashboard server not reachable";
+  }
+}
+tick();
+setInterval(tick, 1000);
+window.addEventListener("resize", tick);
+</script>
+</body>
+</html>
